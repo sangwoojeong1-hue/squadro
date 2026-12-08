@@ -173,6 +173,14 @@
   @keyframes tick{0%,100%{transform:scale(1);} 15%{transform:scale(1.1);} 30%{transform:scale(1);}}
   .turnbox .big.warn{color:#d9661c;} .turnbox .big.low{color:var(--red);}
   /* 보드 테두리 시간 띠: 남은 시간만큼 시계 방향으로 줄어듦 */
+  /* 판 왼쪽 위 빈 모서리의 작은 시계: 오른쪽 큰 시계가 화면 밖일 때(휴대폰·작은 화면)만 보임 */
+  .tchip{position:absolute; z-index:25; left:calc(var(--u) * .06); top:calc(var(--u) * .06); width:calc(var(--u) * 1.3); height:calc(var(--u) * 1.3); pointer-events:none; filter:drop-shadow(0 3px 6px rgba(0,0,0,.45));}
+  .tchip svg{position:absolute; inset:0; width:100%; height:100%; transform:rotate(-90deg);}
+  .tchip b{position:absolute; left:0; right:0; top:22%; text-align:center; font-family:var(--serif); font-size:calc(var(--u) * .5); line-height:1; color:var(--ink);}
+  .tchip small{position:absolute; left:0; right:0; bottom:20%; text-align:center; font-size:calc(var(--u) * .17); font-weight:700; color:var(--ink-soft); white-space:nowrap;}
+  .tchip.mine small{color:var(--accent);}
+  .tchip.low b, .tchip.low small{color:var(--red);}
+  .tchip.low{animation:tick 1s ease-in-out infinite;}
   .tbar{position:absolute; inset:calc(var(--u) * -.16); border-radius:calc(var(--u) * .42); --tp:100; --tc:var(--accent);
     background:conic-gradient(var(--tc) calc(var(--tp) * 1%), rgba(255,236,210,.13) 0); transition:--tp .25s linear; box-shadow:0 0 18px rgba(224,122,46,.25);}
   .tbar.opp{--tc:#a88768; box-shadow:none;}
@@ -258,7 +266,9 @@
   @media (orientation: portrait){
     #gameScreen{grid-template-columns:1fr; grid-template-rows:auto var(--bs) 1fr; justify-items:center; gap:8px; overflow-y:auto;}
     #gameScreen .side{width:min(var(--bs), 100%);}
-    #sideL{flex-direction:row; flex-wrap:wrap;} #sideL .pcard{flex:1 1 40%;} #sideL .grow, #sideL .movecount, #sideL .legend{display:none;}
+    #sideL{flex-direction:row; flex-wrap:nowrap;} #sideL .pcard{flex:1 1 0; min-width:0; padding:8px 10px; gap:3px;}
+    #sideL .pcard .stat, #sideL .pcard .abl, #sideL .pcard .tag, #sideL .pcard .home .lbl{display:none;}
+    #sideL .pcard .nm{font-size:16px;} #sideL .homedot{width:16px; height:16px;} #sideL .pcard .mini{width:34px !important; height:38px !important; --u:34px !important;} #sideL .grow, #sideL .movecount, #sideL .legend{display:none;}
     #sideR .pvbox{min-height:120px;}
   }
 
@@ -356,6 +366,7 @@
   </div>
   <div class="board-wrap" id="boardWrap">
     <div class="tbar hidden" id="tbar"></div>
+    <div class="tchip hidden" id="tchip"><svg viewBox="0 0 36 36"><circle cx="18" cy="18" r="15.5" fill="rgba(255,250,240,.96)" stroke="rgba(59,38,24,.18)" stroke-width="4"/><circle id="tchipArc" cx="18" cy="18" r="15.5" fill="none" stroke="#e07a2e" stroke-width="4" stroke-linecap="round" pathLength="100" stroke-dasharray="100 100"/></svg><b id="tchipT"></b><small id="tchipS"></small></div>
     <div class="board" id="board"></div>
     <svg id="arrows"></svg>
     <div class="banner" id="banner"></div>
@@ -375,7 +386,7 @@
    ★ 설정 — 선생님이 직접 바꿔도 되는 곳은 여기뿐입니다
    ===================================================================== */
 const CONFIG = {
-  APP_VERSION: '1.5.1',
+  APP_VERSION: '1.6',
   TURN_SEC: 30,              // 온라인 한 차례 제한 시간(초). 넘기면 쉬움 컴퓨터가 대신 둠
   FORFEIT_TURNS: 3,          // 접속이 끊긴 채 연속 이만큼 대신 두면 기권패
   MAX_MOVES: 200,            // 이 수에 닿으면 판정 (들어온 말 수 → 남은 거리 합)
@@ -1031,7 +1042,7 @@ function startSolo(){
     isAway: () => false,
   });
   showScreen('gameScreen');
-  S.engine.newGame([{ id: 'me', name: '나', look: prefs.look }, { id: 'cpu', name: CONFIG.CPU_NAME, cpu: true, look: randomLook(prefs.look) }], { level: Number(prefs.level), sec: 0, mode: prefs.mode });
+  S.engine.newGame([{ id: 'me', name: '나', look: prefs.look }, { id: 'cpu', name: CONFIG.CPU_NAME, cpu: true, look: randomLook(prefs.look) }], { level: Number(prefs.level), sec: CONFIG.TURN_SEC, mode: prefs.mode });   // 혼자 하기도 차례당 30초
   soloTimer = setInterval(() => { if (!S.animating && !S.queue.length && S.engine) S.engine.tick(); }, 200);
 }
 
@@ -1185,7 +1196,7 @@ function updateTimer(){
   const g = S.game, bar = $('tbar');
   const timed = !!g && g.phase === 'play' && g.stepEnds > 0 && !$('gameScreen').classList.contains('hidden');
   bar.classList.toggle('hidden', !timed);
-  if (!timed || !$('timerT')) return;
+  if (!timed || !$('timerT')) { $('tchip').classList.add('hidden'); return; }
   const left = Math.max(0, (g.stepEnds - nowMs()) / 1000), pct = Math.max(0, Math.min(100, left / (g.sec || CONFIG.TURN_SEC) * 100));
   const lv = left <= 5 ? 'low' : left <= 10 ? 'warn' : '';
   const sec = Math.ceil(left);
@@ -1198,12 +1209,25 @@ function updateTimer(){
   $('timer').classList.toggle('warn', lv === 'warn');
   $('timer').classList.toggle('low', lv === 'low' && g.turn === S.me);
   bar.style.setProperty('--tp', pct.toFixed(1));
+  // 작은 시계: 오른쪽 큰 시계가 화면 안에 다 보이지 않으면 판 모서리에 띄움
+  const tr = $('timer').getBoundingClientRect(), chip = $('tchip');
+  const hiddenBig = tr.height < 40 || tr.top < 0 || tr.bottom > innerHeight || tr.right > innerWidth;
+  chip.classList.toggle('hidden', !hiddenBig);
+  if (hiddenBig) {
+    $('tchipT').textContent = sec;
+    $('tchipS').textContent = g.turn === S.me ? '내 차례' : '상대 차례';
+    $('tchipArc').setAttribute('stroke-dasharray', `${pct} 100`);
+    $('tchipArc').setAttribute('stroke', arc.getAttribute('stroke'));
+    chip.classList.toggle('mine', g.turn === S.me);
+    chip.classList.toggle('low', lv === 'low' && g.turn === S.me);
+  }
   bar.classList.toggle('opp', g.turn !== S.me);
   bar.classList.toggle('warn', g.turn === S.me && lv === 'warn');
   bar.classList.toggle('low', g.turn === S.me && lv === 'low');
   if (left <= 5 && left > 0 && g.turn === S.me && Math.ceil(left) !== S.lastTick) { S.lastTick = Math.ceil(left); beep(880, 0.06); }
 }
 setInterval(updateTimer, 250);
+$('gameScreen').addEventListener('scroll', () => updateTimer(), { passive: true });
 function moveSummary(last, forMe){
   const who = forMe ? '' : '';
   const n = Math.abs(last.to - last.from);
@@ -1306,8 +1330,12 @@ function afterSettle(){
     const who = g.pass.p === S.me ? '내' : (g.seats[g.pass.p].cpu ? '컴퓨터' : esc(g.seats[g.pass.p].name));
     banner(`💤 ${who} 쪽은 움직일 말이 없어 한 차례 쉬어요`, 1600);
   }
-  if (S.mode === 'solo' && S.engine && S.engine.game && S.engine.game.phase === 'play' && S.engine.game.seats[S.engine.game.turn].cpu)
-    S.engine.game.cpuAt = Date.now() + CONFIG.CPU_DELAY_MS;
+  if (S.mode === 'solo' && S.engine && S.engine.game && S.engine.game.phase === 'play') {
+    const eg = S.engine.game;
+    if (eg.seats[eg.turn].cpu) eg.cpuAt = Date.now() + CONFIG.CPU_DELAY_MS;
+    // 혼자 하기: 내 시계는 컴퓨터 말 애니메이션이 끝난 뒤부터 잰다
+    else if (eg.sec && S.game.turnId === eg.turnId) { eg.stepEnds = Date.now() + eg.sec * 1000; S.game.stepEnds = eg.stepEnds; S.lastSec = null; updateTimer(); }
+  }
   if (g.phase === 'over' && S.resultShown !== g.gid) { S.resultShown = g.gid; setTimeout(() => showResult(false), 700); }
 }
 function animateLast(g){
