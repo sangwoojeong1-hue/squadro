@@ -131,6 +131,13 @@
   .seat.filled{border:2px solid var(--ink); background:#fbf0d8; color:var(--ink);}
   .seat.me{background:#f6deb0;}
   .lobby-msg{text-align:center; font-size:16px; color:var(--accent); min-height:22px; margin:0;}
+  /* 관전 */
+  .lobby-watch{text-align:center; font-size:15px; color:var(--ink-soft); margin:0; min-height:20px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;}
+  .row.three{grid-template-columns:minmax(0, 1fr) auto auto;}
+  .row.three .btn.big{padding:0 18px;}
+  .row.three .code-input{min-width:0; height:58px; letter-spacing:.25em;}   /* 옆 버튼(58px)과 높이 맞춤 */
+  .spec-pill{display:inline-flex; align-items:center; gap:6px; align-self:center; height:32px; padding:0 14px; border-radius:16px; background:var(--walnut); color:var(--paper); font-size:15px; font-weight:700;}
+  .pvbox .spec-names{font-size:14px; color:var(--ink-soft); text-align:center; line-height:1.4; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;}
   .actions{display:flex; gap:12px; justify-content:center;}
   .actions .btn{flex:1; max-width:240px;}
 
@@ -330,7 +337,7 @@
         <h3>온라인 1대1</h3>
         <input class="name-input" id="nameInput" maxlength="8" autocomplete="off" placeholder="닉네임 (실명 말고 별명, 8자까지)">
         <button class="btn dark big" id="createBtn">방 만들기</button>
-        <div class="row"><input class="code-input" id="codeInput" inputmode="numeric" maxlength="4" autocomplete="off" placeholder="방 코드"><button class="btn big" id="joinBtn">참가</button></div>
+        <div class="row three"><input class="code-input" id="codeInput" inputmode="numeric" maxlength="4" autocomplete="off" placeholder="방 코드"><button class="btn big" id="joinBtn">참가</button><button class="btn big" id="watchBtn" title="자리를 차지하지 않고 판만 지켜봐요">👀 관전</button></div>
       </div>
     </div>
     <div class="foot"><span id="verLabel"></span><button class="btn small" id="rulesBtnStart">규칙 보기</button><span style="min-width:60px"></span></div>
@@ -345,6 +352,7 @@
     <div class="code-big" id="lobbyCode"></div>
     <div class="seats" id="lobbySeats"></div>
     <div class="lobby-mode"><span>규칙</span><div class="tgs two" id="lobbyModeTgs"><button class="tg" data-v="basic">기본 규칙</button><button class="tg" data-v="ability">⚡ 능력 모드</button></div></div>
+    <p class="lobby-watch" id="lobbyWatch"></p>
     <p class="lobby-msg" id="lobbyMsg"></p>
     <div class="actions"><button class="btn big" id="leaveLobbyBtn">나가기</button><button class="btn primary big" id="startBtn">게임 시작</button></div>
   </div>
@@ -356,8 +364,8 @@
     <div class="card pcard" id="oppCard"></div>
     <div class="grow"></div>
     <div class="card legend" id="legend">
-      <div class="lg"><span class="chip light"></span><span>내 말(밝은 받침): <b>아래 → 위</b> → 다시 아래</span></div>
-      <div class="lg"><span class="chip dark"></span><span>상대 말(진한 받침): <b>오른쪽 → 왼쪽</b> → 다시 오른쪽</span></div>
+      <div class="lg"><span class="chip light"></span><span><span id="lgLight">내 말</span>(밝은 받침): <b>아래 → 위</b> → 다시 아래</span></div>
+      <div class="lg"><span class="chip dark"></span><span><span id="lgDark">상대 말</span>(진한 받침): <b>오른쪽 → 왼쪽</b> → 다시 오른쪽</span></div>
       <div class="lg"><span class="dotx" style="color:var(--accent)">↑</span><span>말 옆 배지 = 지금 가는 방향</span></div>
       <div class="lg"><span class="dotx">•••</span><span>가장자리 점 개수 = 그 칸에서의 속도</span></div>
     </div>
@@ -386,7 +394,7 @@
    ★ 설정 — 선생님이 직접 바꿔도 되는 곳은 여기뿐입니다
    ===================================================================== */
 const CONFIG = {
-  APP_VERSION: '1.6',
+  APP_VERSION: '1.7',
   TURN_SEC: 30,              // 온라인 한 차례 제한 시간(초). 넘기면 쉬움 컴퓨터가 대신 둠
   FORFEIT_TURNS: 3,          // 접속이 끊긴 채 연속 이만큼 대신 두면 기권패
   MAX_MOVES: 200,            // 이 수에 닿으면 판정 (들어온 말 수 → 남은 거리 합)
@@ -406,6 +414,9 @@ const CONFIG = {
   HOST_TIMEOUT_SEC: 10,      // 방장 신호가 이만큼 끊기면 다른 사람이 심판을 이어받음
   HOST_BEAT_SEC: 3,
   ROOM_EXPIRE_HOURS: 24,     // 하루 지난 방은 정리
+  ALLOW_WATCH: true,         // 관전 허용 (false 로 바꾸면 「관전하기」 버튼이 사라짐)
+  MAX_WATCHERS: 10,          // 한 방에 관전할 수 있는 사람 수 (무료 요금제는 DB 전체 동시 접속 100명까지라 넉넉히 잡지 않음)
+  WATCH_NAMES_MAX: 6,        // 대기실에 이름을 보여 줄 관전자 수 (넘으면 '외 N명')
 };
 // 온라인 대전용 Firebase 설정 (사용안내 2단계에서 받은 값을 붙여 넣기)
 const FIREBASE_CONFIG = {
@@ -981,12 +992,16 @@ const S = {
   mode: null,          // 'solo' | 'online'
   game: null,          // 화면에 보이는 판 (애니메이션이 끝난 것)
   me: 0, sel: null, pending: false, pendingAt: 0,
+  spec: false,         // 관전 중이면 true (자리 없음 · 보기만). 화면은 첫 자리(방장 쪽) 시점
   queue: [], animating: false, shownN: 0, gid: null,
   engine: null, modal: null, resultShown: null, u: 60,
 };
 let soloTimer = null;
 const stOf = g => ({ pos: g.pos, back: g.back, rest: g.rest || new Array(10).fill(0), used: g.used || [0, 0], mt: g.mt || null });
 const oppOf = () => 1 - S.me;
+// 관전 도우미: 관전자에게는 '나'가 없음 → 화면 문구를 이름으로 바꿔 씀
+const isMe = p => !S.spec && p === S.me;
+function seatName(p){ const s = S.game && S.game.seats[p]; return !s ? '' : s.cpu ? '컴퓨터' : s.name; }
 function resetView(){ S.queue = []; S.animating = false; S.sel = null; S.shownN = 0; S.gid = null; S.resultShown = null; S.pending = false; }
 
 /* =====================================================================
@@ -996,6 +1011,7 @@ function renderStart(){
   $('nameInput').value = $('nameInput').value || prefs.name || '';
   $('levelTgs').querySelectorAll('.tg').forEach(b => b.classList.toggle('on', Number(b.dataset.v) === Number(prefs.level)));
   $('verLabel').textContent = 'v' + CONFIG.APP_VERSION;
+  $('watchBtn').classList.toggle('hidden', !CONFIG.ALLOW_WATCH);
   renderLookPicker();
   showScreen('startScreen');
 }
@@ -1033,7 +1049,7 @@ $('soundBtn').onclick = () => { prefs.sound = !prefs.sound; savePrefs(); $('soun
 $('soloBtn').onclick = () => startSolo();
 function startSolo(){
   if (typeof cleanupOnline === 'function') cleanupOnline();
-  clearInterval(soloTimer);
+  clearInterval(soloTimer); S.spec = false;
   S.mode = 'solo'; resetView(); closeModal();
   S.me = 0;
   S.engine = makeEngine({
@@ -1101,7 +1117,7 @@ function buildBoard(){
 /* =====================================================================
    그리기
    ===================================================================== */
-function myTurn(){ const g = S.game; return !!g && g.phase === 'play' && g.turn === S.me && !S.animating && !S.queue.length && !S.pending; }
+function myTurn(){ const g = S.game; return !S.spec && !!g && g.phase === 'play' && g.turn === S.me && !S.animating && !S.queue.length && !S.pending; }
 function renderPieces(skipDoneK){
   const g = S.game, st = stOf(g), u = S.u;
   let h = '';
@@ -1110,7 +1126,7 @@ function renderPieces(skipDoneK){
     const p = k / 5 | 0, i = k % 5, pos = st.pos[k], back = st.back[k], done = isDone(st, k) && k !== skipDoneK;
     const { x, y } = xyOf(p, i, pos);
     const light = p === S.me;
-    const cls = ['pw', light ? 'mine' : '', light && can && movable.includes(i) ? 'can' : '', S.sel === i && light ? 'sel' : '', done ? 'done' : '',
+    const cls = ['pw', light && !S.spec ? 'mine' : '', light && can && movable.includes(i) ? 'can' : '', S.sel === i && light ? 'sel' : '', done ? 'done' : '',
       g.last && g.last.p === p && g.last.i === i && !S.animating ? 'lastmv' : ''].join(' ');
     const r = p === S.me ? 6 - pos : 5 - i;
     h += `<div class="${cls}" data-k="${k}" style="left:${x - u / 2}px; top:${y - u / 2}px; z-index:${4 + r}">${tokenHTML(lookOf(p), light, faceOf(p, back), done ? 0 : speedNow(st, k), done ? '' : dirOf(p, back))}${st.rest[k] > 0 && !done ? `<span class="zz">💤${st.rest[k]}</span>` : ''}</div>`;
@@ -1146,11 +1162,11 @@ function renderMarks(){
 }
 function playerCard(p){
   const g = S.game, st = stOf(g), s = g.seats[p];
-  const mine = p === S.me, d = doneCount(st, p);
-  let tag = mine ? '밝은 말' : s.cpu ? `${CONFIG.AI[g.level].name} · 진한 말` : '진한 말';
-  if (S.mode === 'online' && !mine && typeof O !== 'undefined' && !(O.players[s.id] && O.players[s.id].online)) tag = '⚠ 연결 끊김';
+  const light = p === S.me, mine = isMe(p), d = doneCount(st, p);
+  let tag = light ? '밝은 말' : s.cpu ? `${CONFIG.AI[g.level].name} · 진한 말` : '진한 말';
+  if (S.mode === 'online' && !mine && !s.cpu && typeof O !== 'undefined' && !(O.players[s.id] && O.players[s.id].online)) tag = '⚠ 연결 끊김';
   const dots = Array.from({ length: CONFIG.WIN_PIECES }, (_, k) => `<span class="homedot ${k < d ? 'on' : ''}"></span>`).join('');
-  return `<div class="top">${miniToken(lookOf(p), mine, 44)}<span class="nm">${esc(mine && S.mode === 'solo' ? '나' : s.name)}${mine && S.mode === 'online' ? ' (나)' : ''}</span><span class="tag">${tag}</span></div>
+  return `<div class="top">${miniToken(lookOf(p), light, 44)}<span class="nm">${esc(mine && S.mode === 'solo' ? '나' : s.name)}${mine && S.mode === 'online' ? ' (나)' : ''}</span><span class="tag">${tag}</span></div>
     <div class="home"><span class="lbl">들어온 말</span>${dots}</div>
     <div class="stat"><span class="lbl">되돌린 수</span><b>${g.hits[p]}</b>번</div>${abilityLine(g, p)}`;
 }
@@ -1168,14 +1184,17 @@ function renderSides(){
   const live = g.phase === 'play' && !S.animating;
   $('oppCard').classList.toggle('turn', live && g.turn === op);
   $('myCard').classList.toggle('turn', live && g.turn === S.me);
-  $('moveCount').textContent = `지금까지 ${g.moveNo}수 · ${CONFIG.MAX_MOVES}수가 되면 판정`;
+  const wn = S.mode === 'online' && typeof watchCount === 'function' ? watchCount() : 0;
+  $('moveCount').textContent = `지금까지 ${g.moveNo}수 · ${CONFIG.MAX_MOVES}수가 되면 판정${wn ? ` · 👀 ${wn}명 관전` : ''}`;
+  $('lgLight').textContent = S.spec ? seatName(S.me) + '의 말' : '내 말';
+  $('lgDark').textContent = S.spec ? seatName(op) + '의 말' : '상대 말';
   $('soundBtn').textContent = prefs.sound ? '🔊' : '🔇';
 }
 function turnText(){
   const g = S.game;
   if (g.phase === 'over') return ['게임 끝', ''];
   if (S.animating || S.queue.length) return ['…', ''];
-  if (g.turn === S.me) {
+  if (isMe(g.turn)) {
     if (S.pending) return ['보내는 중…', 'mine'];
     const left = g.stepEnds ? Math.ceil((g.stepEnds - nowMs()) / 1000) : 99;
     if (left <= 5) return [`${Math.max(0, left)}초!`, 'low'];
@@ -1183,7 +1202,7 @@ function turnText(){
     return ['내 차례!', 'mine'];
   }
   const s = g.seats[g.turn];
-  return [s.cpu ? '컴퓨터가 생각 중…' : `${esc(s.name)} 차례`, ''];
+  return [s.cpu ? '컴퓨터가 생각 중…' : `${esc(s.name)} 차례`, S.spec && g.turn === S.me ? 'mine' : ''];
 }
 function renderTurn(){
   const g = S.game, [t, cls] = turnText();
@@ -1205,9 +1224,9 @@ function updateTimer(){
   $('timerT').textContent = sec;
   const arc = $('timerArc');
   arc.setAttribute('stroke-dasharray', `${pct} 100`);
-  arc.setAttribute('stroke', lv === 'low' ? '#c8392b' : lv === 'warn' ? '#f29a4a' : g.turn === S.me ? '#e07a2e' : '#a88768');
+  arc.setAttribute('stroke', lv === 'low' ? '#c8392b' : lv === 'warn' ? '#f29a4a' : g.turn === S.me ? '#e07a2e' : '#a88768');   // 관전: 밝은 말 차례 = 주황
   $('timer').classList.toggle('warn', lv === 'warn');
-  $('timer').classList.toggle('low', lv === 'low' && g.turn === S.me);
+  $('timer').classList.toggle('low', lv === 'low' && isMe(g.turn));
   bar.style.setProperty('--tp', pct.toFixed(1));
   // 작은 시계: 오른쪽 큰 시계가 화면 안에 다 보이지 않으면 판 모서리에 띄움
   const tr = $('timer').getBoundingClientRect(), chip = $('tchip');
@@ -1215,16 +1234,16 @@ function updateTimer(){
   chip.classList.toggle('hidden', !hiddenBig);
   if (hiddenBig) {
     $('tchipT').textContent = sec;
-    $('tchipS').textContent = g.turn === S.me ? '내 차례' : '상대 차례';
+    $('tchipS').textContent = S.spec ? (g.turn === S.me ? '밝은 말' : '진한 말') : g.turn === S.me ? '내 차례' : '상대 차례';
     $('tchipArc').setAttribute('stroke-dasharray', `${pct} 100`);
     $('tchipArc').setAttribute('stroke', arc.getAttribute('stroke'));
     chip.classList.toggle('mine', g.turn === S.me);
-    chip.classList.toggle('low', lv === 'low' && g.turn === S.me);
+    chip.classList.toggle('low', lv === 'low' && isMe(g.turn));
   }
   bar.classList.toggle('opp', g.turn !== S.me);
-  bar.classList.toggle('warn', g.turn === S.me && lv === 'warn');
-  bar.classList.toggle('low', g.turn === S.me && lv === 'low');
-  if (left <= 5 && left > 0 && g.turn === S.me && Math.ceil(left) !== S.lastTick) { S.lastTick = Math.ceil(left); beep(880, 0.06); }
+  bar.classList.toggle('warn', isMe(g.turn) && lv === 'warn');
+  bar.classList.toggle('low', isMe(g.turn) && lv === 'low');
+  if (left <= 5 && left > 0 && isMe(g.turn) && Math.ceil(left) !== S.lastTick) { S.lastTick = Math.ceil(left); beep(880, 0.06); }
 }
 setInterval(updateTimer, 250);
 $('gameScreen').addEventListener('scroll', () => updateTimer(), { passive: true });
@@ -1240,6 +1259,12 @@ function moveSummary(last, forMe){
 function renderPreview(){
   const g = S.game, box = $('pvBox');
   if (g.phase === 'over') { box.innerHTML = `<div class="head">게임 끝</div><div class="empty">결과를 확인해 보세요</div><div class="pvbtns"><button class="btn primary" id="showResBtn" style="grid-column:span 2">결과 보기</button></div>`; $('showResBtn').onclick = () => showResult(true); return; }
+  if (S.spec) {   // 관전: 조작 없이 '관전 중' 안내 + 방금 둔 수
+    const wn = watchCount();
+    const last = g.last ? `<div class="empty" style="margin:0; font-size:14px">방금 ${esc(seatName(g.last.p))}: ${moveSummary(g.last, true)}${g.last.auto ? ' (시간 초과로 자동)' : ''}</div>` : '';
+    box.innerHTML = `<div class="head">미리보기</div><span class="spec-pill">👀 관전 중</span><div class="empty">보기만 할 수 있어요.<br>말을 누를 수 없어요.</div>${last}<div class="spec-names">${wn > 1 ? `나 말고 ${wn - 1}명이 함께 보고 있어요` : ''}</div>`;
+    return;
+  }
   const lastLine = g.last && g.last.p !== S.me ? `<div class="empty" style="margin:0; font-size:14px">방금 상대: ${moveSummary(g.last, false)}${g.last.auto ? ' (시간 초과로 자동)' : ''}</div>` : '';
   if (S.sel == null) {
     const msg = myTurn() ? '움직일 <b>내 말</b>(밝은 말)을 눌러 보세요.<br>어디서 멈추는지 미리 보여 줘요.' : g.turn === S.me ? '잠시만요…' : '상대가 두기를 기다리는 중…';
@@ -1311,14 +1336,15 @@ function pump(){
     const prevN = S.shownN;
     S.game = g; S.gid = g.gid; S.shownN = g.moveNo;
     if (!$('pieces')) buildBoard();
-    if (fresh) { buildBoard(); S.resultShown = null; S.sel = null; renderAll(); if (g.moveNo === 0) introBanner(); continue; }
+    if (fresh) { if ($('modalRoot').querySelector('.result-big')) closeModal();   // 새 판이 시작되면 지난 판 결과 창은 닫음 (손님·관전자)
+      buildBoard(); S.resultShown = null; S.sel = null; renderAll(); if (g.moveNo === 0) introBanner(); continue; }
     if (g.last && g.last.n === prevN + 1) { animateLast(g); return; }
     renderAll(); afterSettle();
   }
 }
 function introBanner(){
   const g = S.game;
-  const who = g.first === S.me ? '내가 먼저 해요!' : `${g.seats[g.first].cpu ? '컴퓨터' : esc(g.seats[g.first].name)}${hasBatchim(g.seats[g.first].cpu ? '컴퓨터' : g.seats[g.first].name) ? '이' : '가'} 먼저 해요`;
+  const who = isMe(g.first) ? '내가 먼저 해요!' : `${esc(josa(seatName(g.first), '이', '가'))} 먼저 해요`;
   banner(who, 1500);
 }
 function banner(text, ms){ const b = $('banner'); b.innerHTML = text; b.classList.add('show'); clearTimeout(S.bannerT); S.bannerT = setTimeout(() => b.classList.remove('show'), ms || 1100); }
@@ -1327,7 +1353,7 @@ function afterSettle(){
   // 움직일 말이 없어 차례를 건너뛴 경우 알림
   if (g.pass && g.pass.n > (S.passShownN || 0) && g.gid === S.gid) {
     S.passShownN = g.pass.n;
-    const who = g.pass.p === S.me ? '내' : (g.seats[g.pass.p].cpu ? '컴퓨터' : esc(g.seats[g.pass.p].name));
+    const who = isMe(g.pass.p) ? '내' : esc(seatName(g.pass.p));
     banner(`💤 ${who} 쪽은 움직일 말이 없어 한 차례 쉬어요`, 1600);
   }
   if (S.mode === 'solo' && S.engine && S.engine.game && S.engine.game.phase === 'play') {
@@ -1397,9 +1423,9 @@ function animateLast(g){
     end = Math.max(end, total + 560);
   });
   if (jumped.length) {
-    setTimeout(() => { beep(220, .2, 'sawtooth'); banner(L.p === S.me ? `상대 말 ${jumped.length}개 되돌리기!` : `내 말 ${jumped.length}개가 되돌아가요!`, 1100); }, total * .85);
+    setTimeout(() => { beep(220, .2, 'sawtooth'); banner(S.spec ? `${esc(seatName(L.p))}: 상대 말 ${jumped.length}개 되돌리기!` : L.p === S.me ? `상대 말 ${jumped.length}개 되돌리기!` : `내 말 ${jumped.length}개가 되돌아가요!`, 1100); }, total * .85);
   }
-  if (L.fin) setTimeout(() => { beep(880, .1, 'sine'); beep(1175, .16, 'sine', .1); if (g.phase !== 'over') banner(L.p === S.me ? '🏠 내 말 도착!' : '상대 말 도착', 900); }, total);
+  if (L.fin) setTimeout(() => { beep(880, .1, 'sine'); beep(1175, .16, 'sine', .1); if (g.phase !== 'over') banner(S.spec ? `🏠 ${esc(seatName(L.p))} 말 도착!` : L.p === S.me ? '🏠 내 말 도착!' : '상대 말 도착', 900); }, total);
   setTimeout(() => { S.animating = false; renderAll(); afterSettle(); pump(); }, end + 60);
 }
 
@@ -1410,23 +1436,30 @@ function showResult(again){
   const g = S.game; if (!g || !g.result) return;
   const R = g.result, me = S.me, op = oppOf();
   const win = R.winner === me, draw = R.winner < 0;
-  const head = draw ? '🤝 무승부' : win ? '🏆 승리!' : '패배…';
-  const why = {
+  let head = draw ? '🤝 무승부' : win ? '🏆 승리!' : '패배…';
+  let why = {
     win: draw ? '' : win ? `말 ${CONFIG.WIN_PIECES}개가 먼저 왕복했어요!` : `상대 말 ${CONFIG.WIN_PIECES}개가 먼저 왕복했어요`,
     limit: `${CONFIG.MAX_MOVES}수가 되어 판정했어요 (들어온 말 수 → 남은 거리 순)`,
     forfeit: win ? '상대가 오래 자리를 비워 기권승이에요' : '자리를 오래 비워 기권패가 됐어요',
     resign: win ? '상대가 기권했어요' : '기권했어요',
   }[R.reason] || '';
-  if (win) { [523, 659, 784, 1047].forEach((f, n) => beep(f, .18, 'sine', n * .12)); }
-  const nm = p => p === me ? '나' : (g.seats[p].cpu ? '컴퓨터' : esc(g.seats[p].name));
+  if (S.spec) {   // 관전: 이긴 사람 이름으로
+    const W = draw ? '' : esc(seatName(R.winner)), Lz = draw ? '' : esc(seatName(1 - R.winner));
+    head = draw ? '🤝 무승부' : `🏆 ${W} 승리!`;
+    why = { win: draw ? '' : `${W}의 말 ${CONFIG.WIN_PIECES}개가 먼저 왕복했어요`, limit: `${CONFIG.MAX_MOVES}수가 되어 판정했어요 (들어온 말 수 → 남은 거리 순)`,
+      forfeit: `${josa(Lz, '이', '가')} 오래 자리를 비워 기권패가 됐어요`, resign: `${josa(Lz, '이', '가')} 기권했어요` }[R.reason] || '';
+  }
+  if (win && !S.spec) { [523, 659, 784, 1047].forEach((f, n) => beep(f, .18, 'sine', n * .12)); }
+  const nm = p => isMe(p) ? '나' : esc(seatName(p));
   const host = S.mode === 'solo' || (typeof O !== 'undefined' && O.isHost);
+  const againBtn = S.spec ? '' : `<button class="btn primary" id="rAgain" ${host ? '' : 'disabled'}>${host ? '한 판 더' : '방장이 시작해요'}</button>`;
   showModal(`<div class="result-big">${head}</div><p class="sub">${why}<br>총 ${R.moves}수</p>
     <table class="rtable"><tr><th></th><th>들어온 말</th><th>되돌린 수</th><th>남은 거리</th></tr>
     ${[me, op].map(p => `<tr><td>${nm(p)}</td><td>${R.done[p]} / ${CONFIG.WIN_PIECES}</td><td>${g.hits[p]}번</td><td>${R.dist[p]}칸</td></tr>`).join('')}</table>
-    <div class="modal-actions"><button class="btn" id="rHome">처음으로</button><button class="btn" id="rBoard">판 보기</button><button class="btn primary" id="rAgain" ${host ? '' : 'disabled'}>${host ? '한 판 더' : '방장이 시작해요'}</button></div>`, m => {
+    <div class="modal-actions"><button class="btn" id="rHome">${S.spec ? '관전 그만하기' : '처음으로'}</button><button class="btn ${S.spec ? 'primary' : ''}" id="rBoard">판 보기</button>${againBtn}</div>`, m => {
     m.querySelector('#rHome').onclick = () => goHome();
     m.querySelector('#rBoard').onclick = closeModal;
-    m.querySelector('#rAgain').onclick = () => { closeModal(); if (S.mode === 'solo') startSolo(); else if (typeof rematch === 'function') rematch(); };
+    if (m.querySelector('#rAgain')) m.querySelector('#rAgain').onclick = () => { closeModal(); if (S.mode === 'solo') startSolo(); else if (typeof rematch === 'function') rematch(); };
   });
 }
 function goHome(){
@@ -1440,9 +1473,9 @@ $('menuBtn').onclick = () => {
   showModal(`<h2>메뉴</h2><div class="menu-list">
       <button class="btn" id="mRules">규칙 보기</button>
       ${S.mode === 'solo' ? '<button class="btn" id="mNew">새 게임</button>' : ''}
-      ${playing ? '<button class="btn" id="mResign">기권하기</button>' : ''}
-      <button class="btn" id="mHome">${S.mode === 'online' ? '방 나가기' : '처음으로'}</button>
-      <button class="btn primary" id="mClose">계속하기</button></div>`, m => {
+      ${playing && !S.spec ? '<button class="btn" id="mResign">기권하기</button>' : ''}
+      <button class="btn" id="mHome">${S.spec ? '관전 그만하기' : S.mode === 'online' ? '방 나가기' : '처음으로'}</button>
+      <button class="btn primary" id="mClose">${S.spec ? '계속 보기' : '계속하기'}</button></div>`, m => {
     m.querySelector('#mRules').onclick = () => showRules();
     m.querySelector('#mClose').onclick = closeModal;
     const nw = m.querySelector('#mNew'); if (nw) nw.onclick = () => startSolo();
@@ -1451,7 +1484,7 @@ $('menuBtn').onclick = () => {
       if (S.mode === 'solo') S.engine.resign(S.me); else sendOnline({ type: 'resign' });
     };
     m.querySelector('#mHome').onclick = () => {
-      if (S.mode === 'online' && playing) {
+      if (S.mode === 'online' && playing && !S.spec) {
         showModal(`<h2>방에서 나갈까요?</h2><p class="sub">게임 중에 나가면 시간이 지날 때마다 컴퓨터가 대신 두고,<br>${CONFIG.FORFEIT_TURNS}차례 연속 비우면 기권패가 돼요.<br>같은 닉네임으로 다시 들어오면 이어서 할 수 있어요.</p><div class="modal-actions"><button class="btn" id="n">취소</button><button class="btn primary" id="y">나가기</button></div>`,
           mm => { mm.querySelector('#n').onclick = closeModal; mm.querySelector('#y').onclick = () => goHome(); });
       } else goHome();
@@ -1497,8 +1530,10 @@ function makeFirebaseNet(){
     update: map => db.ref().update(map),
     remove: path => db.ref(path).remove(),
     push: (path, v) => db.ref(path).push(v),
-    async txn(path, fn){ const r = await db.ref(path).transaction(fn); return r.committed; },
+    // applyLocally=false: 서버가 받아들인 뒤에만 화면에 알림 (먼저 알리면 방장 이어받기 중 hostBeat 쓰기가 거래를 취소시킴)
+    async txn(path, fn){ const r = await db.ref(path).transaction(fn, undefined, false); return r.committed; },
     onDisconnectSet: (path, v) => db.ref(path).onDisconnect().set(v),
+    onDisconnectRemove: path => db.ref(path).onDisconnect().remove(),
     cancelDisconnect: path => db.ref(path).onDisconnect().cancel(),
     onConnected(cb){ db.ref('.info/connected').on('value', s => cb(!!s.val())); },
   };
@@ -1530,7 +1565,7 @@ function normGame(g){
   return g;
 }
 
-const O = { code: null, meta: null, players: {}, game: null, isHost: false, unsub: [], timers: [], hostTimers: [], hostUnsub: null, lastReject: 0, engine: null };
+const O = { code: null, meta: null, players: {}, watchers: {}, game: null, isHost: false, unsub: [], timers: [], hostTimers: [], hostUnsub: null, lastReject: 0, engine: null };
 
 async function connectOrExplain(){
   try { return await getNet(); }
@@ -1575,7 +1610,13 @@ $('joinBtn').onclick = async () => {
   $('joinBtn').disabled = true;
   const why = await joinRoom(code, name);
   $('joinBtn').disabled = false;
-  if (why !== true) infoModal('들어갈 수 없어요', why);
+  if (why === true) return;
+  if (why && why.full && CONFIG.ALLOW_WATCH) {   // 자리가 없으면 바로 관전으로 안내
+    showModal(`<h2>들어갈 수 없어요</h2><p class="sub">${why.msg}<br>대신 <b>관전</b>으로 판을 지켜볼 수 있어요.</p><div class="modal-actions"><button class="btn" id="mNo">닫기</button><button class="btn primary" id="mWatch">👀 관전하기</button></div>`, m => {
+      m.querySelector('#mNo').onclick = closeModal;
+      m.querySelector('#mWatch').onclick = async () => { closeModal(); const w = await watchRoom(code, name); if (w !== true) infoModal('관전할 수 없어요', w); };
+    });
+  } else infoModal('들어갈 수 없어요', why && why.msg || why);
 };
 async function joinRoom(code, name){
   const n = await getNet().catch(() => null);
@@ -1587,7 +1628,7 @@ async function joinRoom(code, name){
     const now = n.now();
     if (meta.status === 'lobby') {
       const others = Object.entries(players).filter(([u, p]) => u !== n.uid && p && p.online);
-      if (!players[n.uid] && others.length >= 2) return '자리가 없어요 (한 방에 2명까지)';
+      if (!players[n.uid] && others.length >= 2) return { full: true, msg: '자리가 없어요 (한 방에 2명까지)' };
       if (others.some(([, p]) => p.name === name)) return `이 방에 벌써 「${esc(name)}」${hasBatchim(name) ? '이' : '가'} 있어요. 다른 닉네임을 써 주세요`;
       await n.set(`rooms/${code}/players/${n.uid}`, { name, joined: (players[n.uid] && players[n.uid].joined) || now, online: true, look: prefs.look });
     } else {
@@ -1595,9 +1636,9 @@ async function joinRoom(code, name){
       const game = normGame(await n.get(`rooms/${code}/game`));
       const mine = game && game.seats.find(s => s.id === n.uid);
       const back = game && game.seats.find(s => s.name === name && !(players[s.id] && players[s.id].online));
-      if (!mine && !back) return game && game.phase === 'over'
+      if (!mine && !back) return { full: true, msg: game && game.phase === 'over'
         ? '이번 판이 막 끝났어요. 잠시 뒤 다시 해 주세요'
-        : '이미 두 사람이 게임 중인 방이에요';
+        : '이미 두 사람이 게임 중인 방이에요' };
       await n.set(`rooms/${code}/players/${n.uid}`, { name: mine ? mine.name : back.name, joined: (players[n.uid] && players[n.uid].joined) || now, online: true, look: prefs.look });
     }
     enterRoom(code);
@@ -1605,26 +1646,33 @@ async function joinRoom(code, name){
   } catch (e) { return '들어가지 못했어요. 다시 해 주세요'; }
 }
 
-function enterRoom(code){
+function enterRoom(code, spec){
   cleanupOnline();
   clearInterval(soloTimer); soloTimer = null; S.engine = null;
-  S.mode = 'online'; S.game = null; resetView(); closeModal();
+  S.mode = 'online'; S.spec = !!spec; S.game = null; resetView(); closeModal();
+  document.body.classList.toggle('spec', S.spec);
   O.code = code; O.lastReject = net.now();
-  sess.set('sq_room', { code, name: prefs.name });
+  sess.set('sq_room', { code, name: prefs.name, spec: S.spec });
   const base = `rooms/${code}`;
   net.onConnected(c => {
     if (O.code !== code) return;
     $('netBanner').classList.toggle('show', !c);
     if (!c) return;
+    if (S.spec) return watchPresence(code);
     net.onDisconnectSet(`${base}/players/${net.uid}/online`, false);
     net.set(`${base}/players/${net.uid}/online`, true).catch(() => {});
   });
+  O.unsub.push(net.on(`${base}/watchers`, w => {
+    O.watchers = w || {};
+    if (O.meta && O.meta.status === 'lobby') renderLobby();
+    if (S.game && !$('gameScreen').classList.contains('hidden')) { renderSides(); if (S.spec) renderPreview(); }
+  }));
   O.unsub.push(net.on(`${base}/meta`, meta => {
     if (O.code !== code) return;
     if (!meta) return roomClosed();
     const was = O.meta && O.meta.status;
     O.meta = meta;
-    const amHost = meta.host === net.uid;
+    const amHost = meta.host === net.uid && !S.spec;   // 관전자는 심판을 맡지 않음
     if (amHost && !O.isHost) becomeHost();
     if (!amHost && O.isHost) stopHost();
     if (meta.status === 'lobby') {
@@ -1650,7 +1698,7 @@ function enterRoom(code){
 // 서버에서 받은 판을 화면으로 (내 자리 찾기 → 애니메이션 줄에 넣기)
 function applyOnline(){
   const g = O.game; if (!g) return;
-  const me = g.seats.findIndex(s => s.id === net.uid);
+  const me = S.spec ? 0 : g.seats.findIndex(s => s.id === net.uid);   // 관전: 첫 자리(방장 쪽) 시점
   if (me < 0) { if (g.phase !== 'over') toast('내 자리를 찾는 중이에요…', false, 2000); return; }
   const wasHidden = $('gameScreen').classList.contains('hidden');
   if (S.me !== me || wasHidden) { S.me = me; showScreen('gameScreen'); if (S.game) buildBoard(); }
@@ -1670,7 +1718,7 @@ function sendOnline(a){
 function roomClosed(){
   const inRoom = !!O.code;
   cleanupOnline(); sess.set('sq_room', null);
-  S.game = null; S.mode = null;
+  S.game = null; S.mode = null; S.spec = false;
   renderStart();
   if (inRoom) infoModal('방이 닫혔어요', '방장이 방을 닫았거나 오래되어 정리됐어요.');
 }
@@ -1678,12 +1726,13 @@ function cleanupOnline(){
   O.unsub.forEach(f => { try { f(); } catch (e) {} }); O.unsub = [];
   O.timers.forEach(t => clearInterval(t)); O.timers = [];
   stopHost();
-  if (net && O.code) { try { net.cancelDisconnect(`rooms/${O.code}/players/${net.uid}/online`); } catch (e) {} }
-  Object.assign(O, { code: null, meta: null, players: {}, game: null, engine: null });
+  if (net && O.code) { try { net.cancelDisconnect(`rooms/${O.code}/players/${net.uid}/online`); net.cancelDisconnect(`rooms/${O.code}/watchers/${net.uid}`); } catch (e) {} }
+  Object.assign(O, { code: null, meta: null, players: {}, watchers: {}, game: null, engine: null });
+  document.body.classList.remove('spec');
   $('netBanner').classList.remove('show');
 }
 async function checkHostAlive(){
-  const m = O.meta; if (!m || O.isHost || !net) return;
+  const m = O.meta; if (!m || O.isHost || !net || S.spec) return;   // 관전자는 심판 이어받기 후보가 아님
   if (net.now() - (m.hostBeat || 0) <= CONFIG.HOST_TIMEOUT_SEC * 1000) return;
   const cands = Object.entries(O.players).filter(([u, p]) => p && p.online && u !== m.host).sort((a, b) => a[1].joined - b[1].joined);
   if (!cands.length || cands[0][0] !== net.uid) return;
@@ -1711,6 +1760,7 @@ async function becomeHost(){
   if (O.meta && O.meta.status !== 'lobby') {
     const g = normGame(await net.get(`${base}/game`));
     if (g) {
+      if (!O.isHost) return;   // 기다리는 사이 방장이 바뀌었으면 그만 (타이머가 남지 않게)
       O.engine.load(g);
       if (g.phase === 'play') g.stepEnds = net.now() + g.sec * 1000;
       hostSyncPlayers();
@@ -1718,6 +1768,7 @@ async function becomeHost(){
       toast('이제 내 태블릿이 심판을 맡아요', false, 2600);
     }
   }
+  if (!O.isHost) return;
   O.hostUnsub = net.on(`${base}/actions`, acts => {
     if (!acts || !O.engine || !O.engine.game) return;
     const g = O.engine.game;
@@ -1756,7 +1807,7 @@ function hostSyncPlayers(){
 function lobbyHumans(){ return Object.entries(O.players).filter(([, p]) => p && p.online).sort((a, b) => a[1].joined - b[1].joined).slice(0, 2); }
 function renderLobby(){
   const m = O.meta; if (!m) return;
-  const host = m.host === net.uid;
+  const host = m.host === net.uid && !S.spec;
   $('lobbyCode').innerHTML = O.code.split('').map(d => `<span>${d}</span>`).join('');
   const humans = lobbyHumans();
   let html = '';
@@ -1768,7 +1819,9 @@ function renderLobby(){
   $('lobbyModeTgs').querySelectorAll('.tg').forEach(b => { b.classList.toggle('on', b.dataset.v === (m.mode || 'basic')); b.disabled = !host && b.dataset.v !== (m.mode || 'basic'); });
   $('startBtn').classList.toggle('hidden', !host);
   $('startBtn').disabled = humans.length < 2;
-  $('lobbyMsg').textContent = host
+  $('lobbyWatch').textContent = watchLine();
+  $('lobbyMsg').textContent = S.spec ? '👀 관전 중이에요 · 게임이 시작되면 판이 보여요'
+    : host
     ? (humans.length < 2 ? '친구에게 방 코드를 알려 주세요' : '두 사람이 모였어요! 「게임 시작」을 눌러요')
     : '방장이 시작하길 기다리는 중…';
 }
@@ -1794,7 +1847,8 @@ $('leaveLobbyBtn').onclick = () => leaveRoom();
 // 대기실 규칙(기본/능력) — 방장만 바꿈
 $('lobbyModeTgs').onclick = e => { const b = e.target.closest('.tg'); if (!b || !O.isHost || !O.code) return; net.update({ [`rooms/${O.code}/meta/mode`]: b.dataset.v }); };
 async function leaveRoom(){
-  if (net && O.code) {
+  if (net && O.code && S.spec) { try { await net.remove(`rooms/${O.code}/watchers/${net.uid}`); } catch (e) {} }
+  else if (net && O.code) {
     const code = O.code, base = `rooms/${code}`;
     const others = Object.entries(O.players).filter(([u, p]) => p && p.online && u !== net.uid).sort((a, b) => a[1].joined - b[1].joined);
     try {
@@ -1807,7 +1861,7 @@ async function leaveRoom(){
     } catch (e) {}
   }
   cleanupOnline(); sess.set('sq_room', null);
-  S.game = null; S.mode = null; resetView(); closeModal();
+  S.game = null; S.mode = null; S.spec = false; resetView(); closeModal();
   renderStart();
 }
 function backToLobby(){
@@ -1818,6 +1872,53 @@ function backToLobby(){
   net.update(upd).catch(() => {});
 }
 
+/* =====================================================================
+   관전 — 자리를 차지하지 않고 판만 보는 사람 (다른 Firebase 앱에도 이 블록을 옮겨 쓰면 됨)
+   · DB: rooms/{코드}/watchers/{uid} = { name, joined }  ← 관전자가 쓰는 곳은 여기 한 군데뿐
+   · players 에 들어가지 않으므로 자리 수·방장 이어받기·기권 판정에 끼지 않음
+   · 접속이 끊기면 onDisconnect 로 자기 줄이 지워짐
+   · 보안규칙: 관전자는 game·meta·actions 에 쓸 수 없음 (스콰드로-보안규칙.json)
+   ===================================================================== */
+$('watchBtn').onclick = async () => {
+  const name = readName(); if (!name) return;
+  const code = $('codeInput').value.trim();
+  if (!/^\d{4}$/.test(code)) { toast('관전할 방 코드 4자리를 적어 주세요', true); $('codeInput').focus(); return; }
+  if (!await connectOrExplain()) return;
+  $('watchBtn').disabled = true;
+  const why = await watchRoom(code, name);
+  $('watchBtn').disabled = false;
+  if (why !== true) infoModal('관전할 수 없어요', why);
+};
+async function watchRoom(code, name){
+  const n = await getNet().catch(() => null);
+  if (!n) return '연결할 수 없어요';
+  try {
+    const meta = await n.get(`rooms/${code}/meta`);
+    if (!meta) return '그런 방이 없어요. 코드를 다시 확인해 주세요';
+    // 관전 인원 상한: 지금 보고 있는 사람(끊긴 사람은 자동으로 빠짐) 가운데 나를 뺀 수로 셈
+    const ws = await n.get(`rooms/${code}/watchers`) || {};
+    const others = Object.keys(ws).filter(u => u !== n.uid && ws[u] && ws[u].name).length;
+    if (others >= CONFIG.MAX_WATCHERS) return `관전석이 꽉 찼어요 (한 방에 ${CONFIG.MAX_WATCHERS}명까지)<br>누가 나가면 다시 해 보세요`;
+    O.watchJoined = n.now();
+    await n.set(`rooms/${code}/watchers/${n.uid}`, { name, joined: O.watchJoined });
+    enterRoom(code, true);
+    return true;
+  } catch (e) { return '관전하지 못했어요. 다시 해 주세요'; }
+}
+// 연결될 때마다 내 관전 줄을 다시 쓰고, 끊기면 지워지게 걸어 둠
+function watchPresence(code){
+  const path = `rooms/${code}/watchers/${net.uid}`;
+  try { net.onDisconnectRemove(path); } catch (e) {}
+  net.set(path, { name: prefs.name, joined: O.watchJoined || net.now() }).catch(() => {});
+}
+function watchList(){ return Object.values(O.watchers || {}).filter(w => w && w.name).sort((a, b) => (a.joined || 0) - (b.joined || 0)); }
+function watchCount(){ return watchList().length; }
+function watchLine(){
+  const l = watchList(); if (!l.length) return '';
+  const max = CONFIG.WATCH_NAMES_MAX, names = l.slice(0, max).map(w => w.name).join(', ');
+  return `👀 관전 ${l.length}/${CONFIG.MAX_WATCHERS}명: ${names}${l.length > max ? ` 외 ${l.length - max}명` : ''}`;
+}
+
 /* ---------- 시작 ---------- */
 renderStart();
 (async () => {
@@ -1825,7 +1926,7 @@ renderStart();
   if (r && onlineReady()) {
     $('nameInput').value = r.name || '';
     prefs.name = r.name || prefs.name;
-    const ok = await joinRoom(r.code, r.name);
+    const ok = r.spec ? await watchRoom(r.code, r.name) : await joinRoom(r.code, r.name);
     if (ok !== true) sess.set('sq_room', null);
   }
 })();
